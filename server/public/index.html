@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>夸克网盘 · WebDAV</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --panel2: #1e222b; --border: #2a2f3a;
+    --text: #e6e9ef; --muted: #8b93a3; --accent: #4f7cff; --accent2: #6f9bff;
+    --ok: #34c07c; --warn: #e8b04b; --err: #e2606a;
+    --radius: 12px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
+    min-height: 100vh;
+  }
+  .wrap { max-width: 1000px; margin: 0 auto; padding: 24px 20px 60px; }
+
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
+  .logo {
+    width: 40px; height: 40px; border-radius: 11px; flex: none;
+    background: linear-gradient(135deg, #4f7cff, #8a5cff);
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 4px 16px rgba(79,124,255,.35);
+  }
+  .logo svg { width: 20px; height: 20px; fill: #fff; margin-left: 2px; }
+  h1 { font-size: 19px; font-weight: 650; }
+  .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .spacer { flex: 1; }
+
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 12px; padding: 6px 12px; border-radius: 999px;
+    background: var(--panel2); border: 1px solid var(--border);
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .badge.ok .dot { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .badge.err .dot { background: var(--err); box-shadow: 0 0 8px var(--err); }
+
+  .banner {
+    display: none; padding: 12px 16px; border-radius: var(--radius);
+    background: rgba(232,176,75,.08); border: 1px solid rgba(232,176,75,.35);
+    color: var(--warn); font-size: 13px; line-height: 1.7; margin-bottom: 16px;
+  }
+  .banner.show { display: block; }
+
+  .card {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: var(--radius); overflow: hidden;
+  }
+
+  .toolbar { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  .crumb { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; }
+  .crumb a { color: var(--accent2); text-decoration: none; cursor: pointer; }
+  .crumb a:hover { text-decoration: underline; }
+  .crumb .sep { opacity: .4; }
+  .icon-btn {
+    background: var(--panel2); color: var(--text); border: 1px solid var(--border);
+    width: 30px; height: 30px; border-radius: 8px; cursor: pointer; font-size: 15px;
+    display: inline-flex; align-items: center; justify-content: center; flex: none;
+  }
+  .icon-btn:hover { border-color: var(--accent); }
+  .icon-btn:disabled { opacity: .35; cursor: default; }
+
+  .rows { display: flex; flex-direction: column; }
+  .row {
+    display: flex; align-items: center; gap: 12px; padding: 11px 16px;
+    border-bottom: 1px solid rgba(42,47,58,.5); cursor: pointer; user-select: none;
+  }
+  .row:last-child { border-bottom: none; }
+  .row:hover { background: var(--panel2); }
+  .fi {
+    width: 34px; height: 34px; border-radius: 9px; flex: none;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--panel2); font-size: 16px;
+  }
+  .row.video .fi { background: rgba(79,124,255,.15); }
+  .fname { font-size: 14px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fmeta { color: var(--muted); font-size: 12px; flex: none; text-align: right; }
+  .fsize { min-width: 76px; }
+  .playable { color: var(--accent2); }
+  .empty { padding: 60px 20px; text-align: center; color: var(--muted); font-size: 13px; }
+  .loading { padding: 60px 20px; text-align: center; color: var(--muted); font-size: 13px; }
+
+  .btn {
+    background: var(--accent); color: #fff; border: none; padding: 8px 18px;
+    border-radius: 9px; font-size: 13px; cursor: pointer; font-weight: 550;
+  }
+  .btn:hover { background: var(--accent2); }
+  .btn.ghost { background: transparent; border: 1px solid var(--border); color: var(--text); }
+  .btn.ghost:hover { border-color: var(--accent); }
+
+  /* 播放器 */
+  .player-mask {
+    display: none; position: fixed; inset: 0; z-index: 50;
+    background: rgba(5,6,9,.92); backdrop-filter: blur(8px);
+    flex-direction: column;
+  }
+  .player-mask.show { display: flex; }
+  .player-top { display: flex; align-items: center; gap: 12px; padding: 14px 20px; }
+  .player-title { font-size: 14px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  video { flex: 1; width: 100%; min-height: 0; background: #000; outline: none; }
+  .player-tip {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%);
+    text-align: center; color: var(--muted); font-size: 14px; line-height: 2; max-width: 90%;
+  }
+  .player-tip .btn { margin-top: 8px; }
+
+  /* 设置弹层 */
+  .modal-mask { display: none; position: fixed; inset: 0; z-index: 60; background: rgba(5,6,9,.7); backdrop-filter: blur(6px); }
+  .modal-mask.show { display: flex; align-items: center; justify-content: center; }
+  .modal {
+    width: min(680px, 92vw); background: var(--panel); border: 1px solid var(--border);
+    border-radius: 14px; padding: 22px; max-height: 86vh; overflow: auto;
+  }
+  .modal h3 { font-size: 15px; margin-bottom: 12px; }
+  .modal p { color: var(--muted); font-size: 12.5px; line-height: 1.8; margin: 8px 0; }
+  .modal label { font-size: 12.5px; color: var(--text); display: block; margin: 12px 0 6px; }
+  .modal input[type=text], .modal textarea {
+    width: 100%; background: var(--panel2); color: var(--text);
+    border: 1px solid var(--border); border-radius: 9px; padding: 9px 12px;
+    font-size: 12.5px; font-family: inherit; outline: none;
+  }
+  .modal input:focus, .modal textarea:focus { border-color: var(--accent); }
+  .modal textarea { height: 110px; resize: vertical; word-break: break-all; }
+  .kv { display: flex; gap: 10px; margin: 6px 0; font-size: 13px; align-items: center; }
+  .kv b { color: var(--muted); font-weight: 400; font-size: 12px; flex: none; width: 92px; }
+  code {
+    background: var(--panel2); border: 1px solid var(--border); border-radius: 6px;
+    padding: 2px 7px; font-size: 12px; color: var(--accent2); font-family: ui-monospace, Menlo, monospace;
+  }
+  .modal-actions { display: flex; gap: 10px; margin-top: 18px; }
+  .toast {
+    position: fixed; left: 50%; bottom: 30px; transform: translateX(-50%);
+    background: var(--panel2); border: 1px solid var(--border); color: var(--text);
+    padding: 10px 20px; border-radius: 10px; font-size: 13px; z-index: 99;
+    opacity: 0; transition: opacity .25s; pointer-events: none; max-width: 86vw;
+  }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo">
+      <svg viewBox="0 0 24 24"><path d="M8 5.5v13a1 1 0 0 0 1.53.85l10.2-6.5a1 1 0 0 0 0-1.7L9.53 4.65A1 1 0 0 0 8 5.5z"/></svg>
+    </div>
+    <div>
+      <h1>夸克网盘 · WebDAV</h1>
+      <div class="sub" id="subtitle">本地服务运行中</div>
+    </div>
+    <div class="spacer"></div>
+    <span class="badge" id="badge"><span class="dot"></span><span id="badgeText">检查中…</span></span>
+    <button class="btn ghost" style="padding:7px 14px" onclick="openSettings()">使用说明</button>
+  </header>
+
+  <div class="banner" id="banner"></div>
+
+  <div class="card">
+    <div class="toolbar">
+      <button class="icon-btn" id="btnUp" title="上一级">↩</button>
+      <button class="icon-btn" id="btnRefresh" title="刷新">⟳</button>
+      <div class="crumb" id="crumb"></div>
+    </div>
+    <div class="rows" id="rows"><div class="loading">加载中…</div></div>
+  </div>
+</div>
+
+<!-- 播放器 -->
+<div class="player-mask" id="player">
+  <div class="player-top">
+    <button class="icon-btn" onclick="closePlayer()">✕</button>
+    <div class="player-title" id="playerTitle"></div>
+    <button class="btn ghost" style="padding:7px 14px" id="btnCopy">复制播放链接</button>
+    <button class="btn ghost" style="padding:7px 14px" id="btnVlc">用 VLC 打开</button>
+  </div>
+  <video id="video" controls autoplay playsinline></video>
+  <div class="player-tip" id="playerTip" style="display:none"></div>
+</div>
+
+<!-- 设置 / 说明 -->
+<div class="modal-mask" id="settings">
+  <div class="modal">
+    <h3>使用说明</h3>
+    <div class="kv"><b>WebDAV 地址</b><code id="davUrl"></code></div>
+    <div class="kv"><b>账号密码</b><span style="color:var(--muted);font-size:12.5px" id="authTip">未启用（留空即可）</span></div>
+    <p>
+      在 Infuse / VLC / nPlayer / PotPlayer 等本地播放器中添加 <b>WebDAV</b>，
+      地址填上方链接，即可像本地文件一样浏览并播放网盘里的视频（支持拖动进度条）。
+      VLC 也可以直接「打开网络串流」：<code id="streamExample"></code>
+    </p>
+    <p>
+      Cookie 由浏览器插件自动同步：安装 <code>extension</code> 文件夹中的插件并登录
+      <a href="https://pan.quark.cn" target="_blank" style="color:var(--accent2)">pan.quark.cn</a> 即可。
+      如果不方便安装插件，也可以在下方手动粘贴 Cookie（浏览器 F12 → 网络 → 任意请求 → 复制 Cookie 请求头）。
+    </p>
+    <label>手动填入 Cookie（可选，插件不可用时使用）</label>
+    <textarea id="cookieInput" placeholder="__pus=…; __puus=…; __uid=…; …"></textarea>
+    <div class="modal-actions">
+      <button class="btn" onclick="saveCookie()">保存 Cookie</button>
+      <button class="btn ghost" onclick="closeSettings()">关闭</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let cwd = '/';
+let status = null;
+
+const VIDEO_EXT = ['mp4','mkv','avi','mov','wmv','flv','webm','m3u8','ts','rmvb','mpg','mpeg','m2ts','3gp','vob'];
+const BROWSER_PLAYABLE = ['mp4','webm','m4v','mov','m3u8','ts']; // 浏览器 <video> 可直接播的
+
+function ext(name) { const i = String(name).lastIndexOf('.'); return i < 0 ? '' : name.slice(i+1).toLowerCase(); }
+function isVideo(name) { return VIDEO_EXT.includes(ext(name)); }
+function fmtSize(n) {
+  if (!n) return '—';
+  const u = ['B','KB','MB','GB','TB'];
+  let i = 0; while (n >= 1024 && i < u.length-1) { n /= 1024; i++; }
+  return n.toFixed(i ? 1 : 0) + ' ' + u[i];
+}
+function fmtTime(ms) {
+  if (!ms) return '—';
+  const d = new Date(ms);
+  const p = (x) => String(x).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2400);
+}
+function pathJoin(base, name) { return (base === '/' ? '' : base) + '/' + name; }
+
+function renderCrumb() {
+  const c = $('crumb');
+  const parts = cwd.split('/').filter(Boolean);
+  let html = '<a data-p="/">夸克网盘</a>';
+  let acc = '';
+  for (const p of parts) {
+    acc += '/' + p;
+    html += '<span class="sep">/</span><a data-p="' + acc.replace(/"/g,'&quot;') + '">' + p.replace(/</g,'&lt;') + '</a>';
+  }
+  c.innerHTML = html;
+  c.querySelectorAll('a').forEach(a => a.onclick = () => { navigate(a.dataset.p); });
+}
+
+function fileIcon(item) {
+  if (item.dir) return '📁';
+  if (isVideo(item.name)) return '🎬';
+  if (item.category === 'audio') return '🎵';
+  if (item.category === 'image') return '🖼️';
+  if (item.category === 'doc') return '📄';
+  if (item.category === 'archive') return '📦';
+  return '📄';
+}
+
+async function loadStatus() {
+  try {
+    status = await (await fetch('/api/status')).json();
+    const b = $('badge');
+    if (status.hasCookie) {
+      b.className = 'badge ok';
+      $('badgeText').textContent = status.account?.nickname ? `已连接 · ${status.account.nickname}` : '已连接';
+      $('subtitle').textContent = `WebDAV ${status.davUrl} · 模式: ${status.mode}`;
+      $('banner').classList.remove('show');
+    } else {
+      b.className = 'badge err';
+      $('badgeText').textContent = '未连接夸克';
+      $('banner').innerHTML = '尚未获得夸克登录 Cookie —— 请安装 <b>extension</b> 文件夹中的浏览器插件并登录夸克网盘，'
+        + '或点右上角「使用说明」手动粘贴 Cookie。';
+      $('banner').classList.add('show');
+    }
+    $('davUrl').textContent = status.davUrl;
+    $('streamExample').textContent = status.streamUrl;
+    $('authTip').textContent = status.auth ? '已启用，见服务器配置' : '未启用（留空即可）';
+  } catch {
+    $('badge').className = 'badge err';
+    $('badgeText').textContent = '服务异常';
+  }
+}
+
+async function navigate(p) {
+  cwd = p || '/';
+  renderCrumb();
+  $('rows').innerHTML = '<div class="loading">加载中…</div>';
+  try {
+    const r = await fetch('/api/list?path=' + encodeURIComponent(cwd));
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || r.statusText);
+    renderList(data.items || []);
+  } catch (e) {
+    $('rows').innerHTML = `<div class="empty">😵 ${e.message}</div>`;
+    loadStatus();
+  }
+}
+
+function renderList(items) {
+  const rows = $('rows');
+  if (!items.length) {
+    rows.innerHTML = '<div class="empty">空目录</div>';
+    return;
+  }
+  rows.innerHTML = '';
+  for (const item of items) {
+    const div = document.createElement('div');
+    div.className = 'row' + (isVideo(item.name) ? ' video' : '');
+    const meta = item.dir ? '文件夹' : fmtTime(item.mtime);
+    div.innerHTML =
+      `<div class="fi">${fileIcon(item)}</div>` +
+      `<div class="fname">${item.name.replace(/</g,'&lt;')}</div>` +
+      `<div class="fmeta ${item.dir ? '' : 'playable'} fsize">${item.dir ? '' : fmtSize(item.size)}</div>` +
+      `<div class="fmeta">${meta}</div>`;
+    div.onclick = () => {
+      const p = pathJoin(cwd, item.name);
+      if (item.dir) navigate(p);
+      else if (isVideo(item.name)) openPlayer(item, p);
+      else toast('仅支持视频播放，其他文件请通过 WebDAV 客户端访问');
+    };
+    rows.appendChild(div);
+  }
+}
+
+/* ---------- 播放器 ---------- */
+let currentPlay = null;
+
+function openPlayer(item, p) {
+  currentPlay = item;
+  const url = location.origin + '/stream' + p.split('/').filter(Boolean).map((s) => '/' + encodeURIComponent(s)).join('');
+  $('playerTitle').textContent = item.name;
+  $('player').classList.add('show');
+  document.body.style.overflow = 'hidden';
+
+  const tip = $('playerTip');
+  const v = $('video');
+  v.pause(); v.removeAttribute('src'); v.load();
+
+  if (BROWSER_PLAYABLE.includes(ext(item.name))) {
+    tip.style.display = 'none';
+    v.src = url;
+    v.play().catch(() => {});
+  } else {
+    v.style.display = 'none';
+    tip.style.display = 'block';
+    tip.innerHTML =
+      `<div style="font-size:40px;margin-bottom:10px">🎬</div>` +
+      `<div><b>.${ext(item.name)}</b> 格式无法在浏览器中直接播放</div>` +
+      `<div style="color:var(--muted);font-size:12.5px">请用本地播放器打开（已为您复制链接）</div>` +
+      `<div style="margin-top:12px"><button class="btn" id="tipCopy">复制播放链接</button></div>`;
+    navigator.clipboard && navigator.clipboard.writeText(url).catch(() => {});
+    $('tipCopy').onclick = () => copyUrl(url);
+  }
+  $('btnCopy').onclick = () => copyUrl(url);
+  $('btnVlc').onclick = () => { location.href = 'vlc://' + url; };
+}
+
+function copyUrl(url) {
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(url).then(
+      () => toast('播放链接已复制'),
+      () => toast(url)
+    );
+  } else toast(url);
+}
+
+function closePlayer() {
+  const v = $('video');
+  v.pause(); v.removeAttribute('src'); v.load();
+  v.style.display = '';
+  $('player').classList.remove('show');
+  $('playerTip').style.display = 'none';
+  document.body.style.overflow = '';
+}
+
+/* ---------- 设置 ---------- */
+function openSettings() { $('settings').classList.add('show'); }
+function closeSettings() { $('settings').classList.remove('show'); }
+$('settings').addEventListener('click', (e) => { if (e.target.id === 'settings') closeSettings(); });
+
+async function saveCookie() {
+  const ck = $('cookieInput').value.trim();
+  if (!ck) { toast('请先粘贴 Cookie'); return; }
+  try {
+    const r = await fetch('/api/cookie', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ cookie: ck }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || '保存失败');
+    toast(d.account ? `已连接：${d.account}` : 'Cookie 已保存（未能确认账号，请检查有效性）');
+    loadStatus(); navigate('/');
+    closeSettings();
+  } catch (e) { toast('保存失败：' + e.message); }
+}
+
+/* ---------- 初始化 ---------- */
+$('btnUp').onclick = () => {
+  const parts = cwd.split('/').filter(Boolean);
+  parts.pop();
+  navigate('/' + parts.join('/'));
+};
+$('btnRefresh').onclick = () => navigate(cwd);
+
+window.addEventListener('hashchange', () => {
+  const p = decodeURIComponent(location.hash.slice(1)) || '/';
+  navigate(p);
+});
+
+(async function init() {
+  await loadStatus();
+  const start = decodeURIComponent(location.hash.slice(1));
+  navigate(start && start !== '/' ? start : '/');
+  setInterval(loadStatus, 30000);
+})();
+</script>
+</body>
+</html>
