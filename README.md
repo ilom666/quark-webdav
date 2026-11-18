@@ -120,7 +120,7 @@ QUARK_DAV_PORT=9426 QUARK_DAV_MODE=redirect node server/index.js
 
 ## 联系方式
 
-有问题请联系：**3545996137**
+有问题请联系：**QQ3545996137**
 
 ## 安全说明
 
