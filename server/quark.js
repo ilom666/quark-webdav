@@ -120,7 +120,9 @@ async function api(method, apiPath, { query = {}, body } = {}) {
   if (!json) throw new QuarkError(`夸克接口响应异常 (HTTP ${res.status})`);
   if (json.code !== 0) {
     const msg = json.message || '未知错误';
-    if (json.code === 310 || json.code === 31001 || /登录|凭据|cookie|login/i.test(msg)) {
+    const invalidCode = json.code === 310 || json.code === 31001 || json.code === 31004;
+    const invalidMsg = /登录|凭据|cookie|login|st\s+invalid|token\s*\[?\s*st|code:\s*50051/i.test(msg);
+    if (invalidCode || invalidMsg) {
       cookieInvalid = true; // 标记失效，插件心跳会发现并自动推送新 cookie
       throw new QuarkError(`夸克登录态失效：${msg}，请重新登录夸克网盘后点击插件“立即同步”`, 'COOKIE_EXPIRED');
     }
